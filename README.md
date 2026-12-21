@@ -48,6 +48,8 @@ The **Packaged product** tab looks up products in Open Food Facts by barcode (ty
 
 An **Evidence quality** panel shows what kind of evidence sits behind the report: Europe PMC papers tagged by study type (systematic review, randomised trial, human, animal, in vitro, review) as a mix bar, registered human trials from ClinicalTrials.gov (total / completed / recruiting, with recent examples), and measured in-vitro bioactivity from ChEMBL (most-measured targets with median IC50/Ki/EC50/Kd potency). Wording keeps the distinctions explicit: trial registration is not efficacy, and potency in a dish is not an effect at dietary doses. ChEMBL data is CC BY-SA 3.0 with attribution in the panel.
 
+Every new report also carries a **Marathi plain-language summary** (Devanagari), generated in the same model call and cached with the report, with an English/मराठी toggle above the summary. Older cached reports simply show English. Any two reports in History can be **compared side by side** (verdict, identity, EFSA guidance value, human trials, evidence mix, bioactivity) — descriptive only, no winner or score, and free since it reads from the cache.
+
 The report header shows an identity card (structure, properties, synonyms, GHS handling hazards), per-source coverage chips (found / no match / unavailable, so a missing API key is not mistaken for missing data), and citations that jump to the source excerpt in the evidence ledger. Users get a bookmarkable History of their reports and a copyable share link per report.
 
 This is a research and education tool, not a diagnostic system or a substitute for professional medical advice. Source availability and abstract-only retrieval limit what the report can establish.

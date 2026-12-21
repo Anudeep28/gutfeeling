@@ -50,6 +50,13 @@ describe("chemicalReportSchema", () => {
     expect(() => chemicalReportSchema.parse(baseReport)).not.toThrow();
   });
 
+  it("accepts a report with and without a Marathi summary", () => {
+    expect(chemicalReportSchema.parse(baseReport).marathiSummary).toBeUndefined();
+    expect(
+      chemicalReportSchema.parse({ ...baseReport, marathiSummary: "कॅफीन हे उत्तेजक आहे." }).marathiSummary,
+    ).toContain("कॅफीन");
+  });
+
   it("rejects a report missing structured timeline fields", () => {
     const { intakeTimeline, ...missingTimeline } = baseReport;
     expect(intakeTimeline).toBeDefined();

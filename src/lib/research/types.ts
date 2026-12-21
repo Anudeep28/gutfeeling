@@ -91,6 +91,8 @@ export type ReactionEntry = {
 export type ChemicalReport = {
   title: string;
   plainLanguageSummary: string;
+  /** Plain-language summary in Marathi (Devanagari), generated with the report. */
+  marathiSummary?: string;
   evidenceVerdict: "well-established" | "moderate" | "limited" | "conflicting";
   intakeTimeline: ReportSection[];
   shortTermEffects: ReportSection;

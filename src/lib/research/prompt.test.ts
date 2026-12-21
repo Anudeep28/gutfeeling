@@ -24,6 +24,13 @@ describe("buildResearchPrompt", () => {
     expect(prompt).toContain("Do not invent");
   });
 
+  it("asks for a Marathi plain-language summary with the same caution", () => {
+    const prompt = buildResearchPrompt(evidence);
+    expect(prompt).toContain("marathiSummary");
+    expect(prompt).toContain("simple Marathi (Devanagari script)");
+    expect(prompt).toContain("no new claims");
+  });
+
   it("asks for structured intake timeline, effects, and reactions", () => {
     const prompt = buildResearchPrompt(evidence);
     expect(prompt).toContain("intakeTimeline");
