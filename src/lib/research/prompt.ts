@@ -54,6 +54,7 @@ Return a structured research report as JSON only with this exact shape:
 {
   "title": "string",
   "plainLanguageSummary": "string",
+  "marathiSummary": "string",
   "evidenceVerdict": "well-established|moderate|limited|conflicting",
   "intakeTimeline": [
     {"heading": "Absorption", "summary": "string", "details": ["string"], "citations": ["SOURCE-ID"]},
@@ -75,6 +76,8 @@ Return a structured research report as JSON only with this exact shape:
 }
 
 Instructions for each field:
+- plainLanguageSummary: 3-5 sentences a non-scientist can follow: what it is, where exposure comes from, what the evidence does and does not show.
+- marathiSummary: the same plain-language summary rewritten in simple Marathi (Devanagari script) for a Marathi-speaking reader in India. Keep chemical names, E-numbers and units as they are; explain unavoidable technical terms in simple words. Same facts and same caution as plainLanguageSummary — no new claims, no medical advice.
 - intakeTimeline: explain step-by-step what happens after human intake, from entry into the body through elimination. State timing where the evidence allows (e.g., minutes, hours, days).
 - shortTermEffects: effects within minutes to a few days of typical exposure, including acute physiological responses.
 - longTermEffects: effects of repeated or chronic exposure over weeks to years.

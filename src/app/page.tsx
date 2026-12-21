@@ -31,6 +31,7 @@ import {
   type StudyType,
   type TrialSummary,
 } from "@/lib/research/evidence-quality";
+import { compareRows } from "@/lib/research/compare";
 
 const examples = ["Caffeine", "Orange fruit", "E322", "58-08-2", "Curcumin"];
 const DAILY_SEARCH_LIMIT = 15;
@@ -59,6 +60,9 @@ export default function Home() {
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [productLoading, setProductLoading] = useState(false);
   const [productError, setProductError] = useState("");
+  const [compareSelection, setCompareSelection] = useState<string[]>([]);
+  const [compareReports, setCompareReports] = useState<[ReportResponse, ReportResponse] | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
   const suggestionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadHistory = useCallback(async () => {
@@ -248,6 +252,37 @@ export default function Home() {
     void requestResearch();
   }
 
+  function toggleCompareSelection(cacheKey: string) {
+    setCompareSelection((selected) =>
+      selected.includes(cacheKey)
+        ? selected.filter((key) => key !== cacheKey)
+        : [...selected.slice(-1), cacheKey],
+    );
+  }
+
+  async function runCompare() {
+    if (compareSelection.length !== 2) return;
+    setCompareLoading(true);
+    setError("");
+    try {
+      const reports = await Promise.all(
+        compareSelection.map(async (cacheKey) => {
+          const response = await fetch(`/api/reports/history?cacheKey=${encodeURIComponent(cacheKey)}`);
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error?.message || "Could not load a report to compare.");
+          return payload.data as ReportResponse;
+        }),
+      );
+      setCompareReports([reports[0], reports[1]]);
+      setResult(null);
+      setSelection(null);
+    } catch (compareError) {
+      setError(compareError instanceof Error ? compareError.message : "Compare failed.");
+    } finally {
+      setCompareLoading(false);
+    }
+  }
+
   async function toggleBookmark(entry: HistoryEntry) {
     const bookmarked = !entry.bookmarked;
     setHistory((items) => items.map((item) => (item.cacheKey === entry.cacheKey ? { ...item, bookmarked } : item)));
@@ -376,6 +411,7 @@ export default function Home() {
         <section className="history" id="history">
           <p className="eyebrow">Your reports</p>
           <h2>Reopen free, any time.</h2>
+          <p className="history-compare-hint">Tick “Compare” on any two reports to see them side by side — free, from your history.</p>
           <div className="history-list">
             {history.map((entry) => (
               <div className="history-item" key={entry.cacheKey}>
@@ -387,6 +423,13 @@ export default function Home() {
                   </span>
                 </button>
                 <button
+                  className={compareSelection.includes(entry.cacheKey) ? "compare-toggle active" : "compare-toggle"}
+                  aria-pressed={compareSelection.includes(entry.cacheKey)}
+                  onClick={() => toggleCompareSelection(entry.cacheKey)}
+                >
+                  {compareSelection.includes(entry.cacheKey) ? "✓ Compare" : "Compare"}
+                </button>
+                <button
                   className={entry.bookmarked ? "bookmark active" : "bookmark"}
                   aria-label={entry.bookmarked ? `Remove bookmark for ${entry.title}` : `Bookmark ${entry.title}`}
                   onClick={() => void toggleBookmark(entry)}
@@ -396,7 +439,16 @@ export default function Home() {
               </div>
             ))}
           </div>
+          {compareSelection.length === 2 && (
+            <button className="compare-run" disabled={compareLoading} onClick={() => void runCompare()}>
+              {compareLoading ? "Loading…" : "Compare selected reports →"}
+            </button>
+          )}
         </section>
+      )}
+
+      {compareReports && !loading && (
+        <CompareView reports={compareReports} onClose={() => setCompareReports(null)} />
       )}
 
       {selection && !loading && <section className="nutrient-picker">
@@ -457,6 +509,7 @@ function ReportView({ data }: { data: ReportResponse }) {
   const { report } = data;
   const foodSources = sources.filter((source) => source.provider === "USDA");
   const [copied, setCopied] = useState(false);
+  const [summaryLanguage, setSummaryLanguage] = useState<"en" | "mr">("en");
 
   async function copyShareLink() {
     if (!data.cacheKey) return;
@@ -492,7 +545,15 @@ function ReportView({ data }: { data: ReportResponse }) {
         <p className="eyebrow">Research dossier{data.cached ? " · reopened from your history, free" : ""}</p>
         <h2>{report.title}</h2>
         {resolvedFromFood && <p className="resolved-from">Resolved from {resolvedFromFood} to {identity.title}</p>}
-        <p className="lede">{report.plainLanguageSummary}</p>
+        {report.marathiSummary && (
+          <div className="summary-language" role="tablist" aria-label="Summary language">
+            <button type="button" role="tab" aria-selected={summaryLanguage === "en"} className={summaryLanguage === "en" ? "active" : ""} onClick={() => setSummaryLanguage("en")}>English</button>
+            <button type="button" role="tab" aria-selected={summaryLanguage === "mr"} className={summaryLanguage === "mr" ? "active" : ""} onClick={() => setSummaryLanguage("mr")}>मराठी</button>
+          </div>
+        )}
+        <p className="lede" lang={summaryLanguage === "mr" && report.marathiSummary ? "mr" : "en"}>
+          {summaryLanguage === "mr" && report.marathiSummary ? report.marathiSummary : report.plainLanguageSummary}
+        </p>
         {identity.synonyms.length > 0 && (
           <div className="synonyms">
             <span>Also known as</span>
@@ -949,6 +1010,36 @@ function EvidenceQuality({ data }: { data: ReportResponse }) {
           </p>
         </div>
       )}
+    </section>
+  );
+}
+
+function CompareView({ reports, onClose }: { reports: [ReportResponse, ReportResponse]; onClose: () => void }) {
+  const [a, b] = reports;
+  const rows = compareRows(a, b);
+  return (
+    <section className="compare-view" aria-label="Report comparison">
+      <p className="eyebrow">Compare</p>
+      <h2>{a.evidence.identity.title} <span>vs</span> {b.evidence.identity.title}</h2>
+      <p className="evidence-note">
+        Side by side, without a winner: compounds differ in dose, use and context, so read the
+        rows as orientation and open each full report before drawing conclusions.
+      </p>
+      <div className="compare-table" role="table" aria-label={`${a.evidence.identity.title} compared with ${b.evidence.identity.title}`}>
+        <div className="compare-row compare-head" role="row">
+          <span role="columnheader" />
+          <b role="columnheader">{a.evidence.identity.title}</b>
+          <b role="columnheader">{b.evidence.identity.title}</b>
+        </div>
+        {rows.map((row) => (
+          <div className="compare-row" role="row" key={row.label}>
+            <span role="rowheader">{row.label}</span>
+            <p role="cell">{row.values[0]}</p>
+            <p role="cell">{row.values[1]}</p>
+          </div>
+        ))}
+      </div>
+      <button className="compare-close" onClick={onClose}>Close comparison</button>
     </section>
   );
 }

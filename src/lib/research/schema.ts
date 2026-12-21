@@ -28,6 +28,9 @@ const reactionEntrySchema = z.object({
 export const chemicalReportSchema = z.object({
   title: z.string(),
   plainLanguageSummary: z.string(),
+  // Optional so a model response that omits it never fails the whole report;
+  // the prompt requires it and the UI hides the toggle when absent.
+  marathiSummary: z.string().optional(),
   evidenceVerdict: z.enum(["well-established", "moderate", "limited", "conflicting"]),
   intakeTimeline: z.array(reportSectionSchema),
   shortTermEffects: reportSectionSchema,
