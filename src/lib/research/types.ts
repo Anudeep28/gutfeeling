@@ -108,6 +108,8 @@ export type ReportResponse = {
   evidence: EvidenceBundle;
   report: ChemicalReport;
   cached?: boolean;
+  /** Cached report past its TTL, served because the daily new-search limit was reached. */
+  stale?: boolean;
   cacheKey?: string;
   remaining?: number;
 };

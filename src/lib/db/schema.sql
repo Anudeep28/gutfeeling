@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS report_cache (
 CREATE INDEX IF NOT EXISTS idx_searches_user_created ON searches(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_searches_user_cache_key ON searches(user_id, cache_key);
 CREATE INDEX IF NOT EXISTS idx_report_cache_cid ON report_cache(cid);
+ALTER TABLE report_cache ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'compound';
+ALTER TABLE report_cache ADD COLUMN IF NOT EXISTS e_number TEXT;
+CREATE INDEX IF NOT EXISTS idx_report_cache_e_number ON report_cache(e_number);
 
 -- Phase 2: EFSA OpenFoodTox health-based guidance values (ADI/TDI/UL/ARfD),
 -- loaded by `npm run ingest:openfoodtox`. The dataset is CC BY-ND 4.0, so

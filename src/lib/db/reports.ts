@@ -6,6 +6,7 @@ export interface CachedReport {
   evidence: EvidenceBundle;
   report: ChemicalReport;
   sourceCount: number;
+  updatedAt: Date;
 }
 
 interface DbCachedReport {
@@ -13,34 +14,71 @@ interface DbCachedReport {
   evidence: EvidenceBundle;
   report: ChemicalReport;
   source_count: number;
+  updated_at: Date;
+}
+
+function toCachedReport(row: DbCachedReport): CachedReport {
+  return {
+    cacheKey: row.cache_key,
+    evidence: row.evidence,
+    report: row.report,
+    sourceCount: row.source_count,
+    updatedAt: new Date(row.updated_at),
+  };
 }
 
 export async function getCachedReport(cacheKey: string): Promise<CachedReport | null> {
   const result = await query<DbCachedReport>(
-    "SELECT cache_key, evidence, report, source_count FROM report_cache WHERE cache_key = $1",
+    "SELECT cache_key, evidence, report, source_count, updated_at FROM report_cache WHERE cache_key = $1",
     [cacheKey],
   );
   const row = result.rows[0];
-  if (!row) return null;
-  return { cacheKey: row.cache_key, evidence: row.evidence, report: row.report, sourceCount: row.source_count };
+  return row ? toCachedReport(row) : null;
+}
+
+/** Newest compound-mode report for an E-number (PubChem name lookup does not resolve E-numbers). */
+export async function getCachedReportByENumber(eNumber: string): Promise<CachedReport | null> {
+  const result = await query<DbCachedReport>(
+    `SELECT cache_key, evidence, report, source_count, updated_at
+     FROM report_cache WHERE e_number = $1 AND mode = 'compound'
+     ORDER BY updated_at DESC LIMIT 1`,
+    [eNumber.toUpperCase()],
+  );
+  const row = result.rows[0];
+  return row ? toCachedReport(row) : null;
+}
+
+/** Newest compound-mode report for a PubChem CID, however it was originally keyed. */
+export async function getCachedReportByCid(cid: number): Promise<CachedReport | null> {
+  const result = await query<DbCachedReport>(
+    `SELECT cache_key, evidence, report, source_count, updated_at
+     FROM report_cache WHERE cid = $1 AND mode = 'compound'
+     ORDER BY updated_at DESC LIMIT 1`,
+    [cid],
+  );
+  const row = result.rows[0];
+  return row ? toCachedReport(row) : null;
 }
 
 export async function saveCachedReport(params: {
   cacheKey: string;
   query: string;
   nutrient?: string;
+  mode?: "compound" | "nutrient";
   evidence: EvidenceBundle;
   report: ChemicalReport;
 }): Promise<void> {
   await query(
-    `INSERT INTO report_cache (cache_key, cid, query, nutrient, title, evidence, report, source_count)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)
+    `INSERT INTO report_cache (cache_key, cid, query, nutrient, title, evidence, report, source_count, mode, e_number)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10)
      ON CONFLICT (cache_key) DO UPDATE SET
        cid = EXCLUDED.cid,
        title = EXCLUDED.title,
        evidence = EXCLUDED.evidence,
        report = EXCLUDED.report,
        source_count = EXCLUDED.source_count,
+       mode = EXCLUDED.mode,
+       e_number = EXCLUDED.e_number,
        updated_at = NOW()`,
     [
       params.cacheKey,
@@ -51,6 +89,8 @@ export async function saveCachedReport(params: {
       JSON.stringify(params.evidence),
       JSON.stringify(params.report),
       params.evidence.sources.length,
+      params.mode || (params.nutrient ? "nutrient" : "compound"),
+      params.evidence.identity.eNumber || null,
     ],
   );
 }
