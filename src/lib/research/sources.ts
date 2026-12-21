@@ -4,7 +4,8 @@ import { getExamineReference } from "./examine";
 import { getKeggReactionSources } from "./kegg";
 import { getReactomeSources } from "./reactome";
 import { getUsdaFoodSources } from "./usda";
-import type { ChemicalIdentity, EvidenceBundle, EvidenceSource } from "./types";
+import { extractIdentifiers, parseGhsClassification, structureImageUrl } from "./identity";
+import type { ChemicalIdentity, EvidenceBundle, EvidenceSource, GhsClassification, SourceProvider, SourceStatus } from "./types";
 
 const PUBCHEM = "https://pubchem.ncbi.nlm.nih.gov/rest/pug";
 
@@ -14,22 +15,57 @@ async function fetchJson<T>(url: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function getGhsClassification(cid: number): Promise<GhsClassification | undefined> {
+  try {
+    const payload = await fetchJson<unknown>(
+      `https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/${cid}/JSON?heading=${encodeURIComponent("GHS Classification")}`,
+    );
+    return parseGhsClassification(payload);
+  } catch {
+    return undefined;
+  }
+}
+
+type PubChemProperty = {
+  CID: number;
+  Title: string;
+  MolecularFormula?: string;
+  MolecularWeight?: string;
+  ConnectivitySMILES?: string;
+  XLogP?: number;
+  TPSA?: number;
+  HBondDonorCount?: number;
+  HBondAcceptorCount?: number;
+  RotatableBondCount?: number;
+};
+
 async function getPubChem(chemical: string) {
   const name = encodeURIComponent(chemical);
   const [properties, descriptions, synonyms] = await Promise.all([
-    fetchJson<{ PropertyTable: { Properties: Array<{ CID: number; Title: string; MolecularFormula?: string; MolecularWeight?: string; ConnectivitySMILES?: string }> } }>(`${PUBCHEM}/compound/name/${name}/property/Title,MolecularFormula,MolecularWeight,ConnectivitySMILES/JSON`),
+    fetchJson<{ PropertyTable: { Properties: PubChemProperty[] } }>(`${PUBCHEM}/compound/name/${name}/property/Title,MolecularFormula,MolecularWeight,ConnectivitySMILES,XLogP,TPSA,HBondDonorCount,HBondAcceptorCount,RotatableBondCount/JSON`),
     fetchJson<{ InformationList: { Information: Array<{ Description?: string; Title?: string }> } }>(`${PUBCHEM}/compound/name/${name}/description/JSON`),
     fetchJson<{ InformationList: { Information: Array<{ Synonym?: string[] }> } }>(`${PUBCHEM}/compound/name/${name}/synonyms/JSON`),
   ]);
   const property = properties.PropertyTable.Properties[0];
   if (!property) throw new Error("Chemical not found in PubChem.");
+  const allSynonyms = synonyms.InformationList.Information[0]?.Synonym || [];
+  const { casNumber, eNumber } = extractIdentifiers(allSynonyms);
   const identity: ChemicalIdentity = {
     cid: property.CID,
     title: property.Title || chemical,
     molecularFormula: property.MolecularFormula,
     molecularWeight: property.MolecularWeight,
     canonicalSmiles: property.ConnectivitySMILES,
-    synonyms: synonyms.InformationList.Information[0]?.Synonym?.slice(0, 8) || [],
+    synonyms: allSynonyms.slice(0, 8),
+    structureImageUrl: structureImageUrl(property.CID),
+    xLogP: property.XLogP,
+    tpsa: property.TPSA,
+    hBondDonorCount: property.HBondDonorCount,
+    hBondAcceptorCount: property.HBondAcceptorCount,
+    rotatableBondCount: property.RotatableBondCount,
+    casNumber,
+    eNumber,
+    ghs: await getGhsClassification(property.CID),
   };
   const sources: EvidenceSource[] = descriptions.InformationList.Information.slice(0, 3).map((item, index) => ({
     id: `PUBCHEM-${index + 1}`,
@@ -70,22 +106,61 @@ async function getEfsa(chemical: string): Promise<EvidenceSource[]> {
   }));
 }
 
+type Settled = { sources: EvidenceSource[]; failed: boolean };
+
+async function settle(promise: Promise<EvidenceSource[]>): Promise<Settled> {
+  try {
+    return { sources: await promise, failed: false };
+  } catch {
+    return { sources: [], failed: true };
+  }
+}
+
+function toStatus(provider: SourceProvider, result: Settled, unavailable = false): SourceStatus {
+  if (result.sources.length > 0) return { provider, status: "found", count: result.sources.length };
+  return { provider, status: result.failed || unavailable ? "unavailable" : "no-match", count: 0 };
+}
+
 export async function gatherEvidence(chemical: string, foodSource?: EvidenceSource, foodQuery?: string): Promise<EvidenceBundle> {
-  const usdaPromise = foodSource ? Promise.resolve([foodSource]) : getUsdaFoodSources(chemical).catch(() => []);
   const pubchem = await getPubChem(chemical);
   const [literature, efsa, usda, kegg, reactome, comptox] = await Promise.all([
-    getEuropePmc(pubchem.identity.title).catch(() => []),
-    getEfsa(pubchem.identity.title).catch(() => []),
-    usdaPromise,
-    getKeggReactionSources(pubchem.identity.cid).catch(() => []),
-    getReactomeSources(pubchem.identity.title).catch(() => []),
-    getCompToxSources(pubchem.identity.title).catch(() => []),
+    settle(getEuropePmc(pubchem.identity.title)),
+    settle(getEfsa(pubchem.identity.title)),
+    settle(foodSource ? Promise.resolve([foodSource]) : getUsdaFoodSources(chemical)),
+    settle(getKeggReactionSources(pubchem.identity.cid)),
+    settle(getReactomeSources(pubchem.identity.title)),
+    settle(getCompToxSources(pubchem.identity.title)),
   ]);
   const dri = getDriSources(pubchem.identity.title);
+  const examine = getExamineReference(chemical);
+  const sourceStatuses: SourceStatus[] = [
+    { provider: "PubChem", status: "found", count: pubchem.sources.length },
+    toStatus("Europe PMC", literature),
+    toStatus("EFSA Journal", efsa),
+    // USDA / CompTox return an empty list when their API key is not configured;
+    // report that as unavailable rather than implying no data exists.
+    toStatus("USDA", usda, !foodSource && !process.env.USDA_API_KEY),
+    toStatus("KEGG", kegg),
+    toStatus("Reactome", reactome),
+    toStatus("EPA CompTox", comptox, !process.env.CTX_API_KEY),
+    { provider: "WHO/EU DRI", status: dri.length > 0 ? "found" : "no-match", count: dri.length },
+    { provider: "Examine.com", status: "found", count: 1 },
+  ];
   return {
     chemical,
     identity: pubchem.identity,
-    sources: [...pubchem.sources, ...literature, ...efsa, ...usda, ...kegg, ...reactome, ...comptox, ...dri, getExamineReference(chemical)],
+    sources: [
+      ...pubchem.sources,
+      ...literature.sources,
+      ...efsa.sources,
+      ...usda.sources,
+      ...kegg.sources,
+      ...reactome.sources,
+      ...comptox.sources,
+      ...dri,
+      examine,
+    ],
+    sourceStatuses,
     resolvedFromFood: foodQuery,
   };
 }

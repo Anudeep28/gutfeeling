@@ -8,6 +8,9 @@ export interface DbSearch {
   status: "success" | "failed";
   source_count: number;
   error_message: string | null;
+  cache_key: string | null;
+  cached: boolean;
+  bookmarked: boolean;
   created_at: Date;
 }
 
@@ -22,17 +25,28 @@ export async function recordSearch(params: {
   status: "success" | "failed";
   sourceCount: number;
   errorMessage?: string;
+  cacheKey?: string;
+  cached?: boolean;
 }): Promise<DbSearch> {
   const result = await query<DbSearch>(
-    "INSERT INTO searches (user_id, query, nutrient, status, source_count, error_message) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
-    [params.userId, params.query, params.nutrient || null, params.status, params.sourceCount, params.errorMessage || null],
+    "INSERT INTO searches (user_id, query, nutrient, status, source_count, error_message, cache_key, cached) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *",
+    [
+      params.userId,
+      params.query,
+      params.nutrient || null,
+      params.status,
+      params.sourceCount,
+      params.errorMessage || null,
+      params.cacheKey || null,
+      params.cached || false,
+    ],
   );
   return result.rows[0];
 }
 
 export async function countSuccessfulSearchesToday(userId: number): Promise<number> {
   const result = await query<{ count: number }>(
-    "SELECT COUNT(*)::int as count FROM searches WHERE user_id = $1 AND status = 'success' AND created_at >= (DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
+    "SELECT COUNT(*)::int as count FROM searches WHERE user_id = $1 AND status = 'success' AND cached = FALSE AND created_at >= (DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
     [userId],
   );
   return result.rows[0]?.count || 0;

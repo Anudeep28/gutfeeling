@@ -3,10 +3,12 @@ import { ZodError } from "zod";
 import { generateReport } from "@/lib/research/deepseek";
 import { parseChemicalQuery } from "@/lib/research/schema";
 import { gatherEvidence } from "@/lib/research/sources";
+import { reportCacheKey } from "@/lib/research/cache-key";
 import { discoverUsdaFood, getUsdaDiscoverySource } from "@/lib/research/usda";
 import { ensureInitialized } from "@/lib/db/init";
 import { getSession } from "@/lib/auth/session";
 import { countSuccessfulSearchesToday, recordSearch } from "@/lib/db/searches";
+import { getCachedReport, saveCachedReport } from "@/lib/db/reports";
 
 const DAILY_SEARCH_LIMIT = 15;
 
@@ -27,6 +29,32 @@ export async function POST(request: Request) {
     const parsed = parseChemicalQuery(body);
     query = parsed.chemical;
     nutrient = parsed.nutrient;
+    const cacheKey = reportCacheKey(parsed);
+
+    // Repeat searches are served from the report cache: no evidence APIs, no
+    // DeepSeek call, and no charge against the daily limit.
+    const cached = await getCachedReport(cacheKey);
+    if (cached) {
+      await recordSearch({
+        userId,
+        query: parsed.chemical,
+        nutrient,
+        status: "success",
+        sourceCount: cached.sourceCount,
+        cacheKey,
+        cached: true,
+      });
+      const used = await countSuccessfulSearchesToday(userId);
+      return NextResponse.json({
+        data: {
+          evidence: cached.evidence,
+          report: cached.report,
+          cached: true,
+          cacheKey,
+          remaining: Math.max(0, DAILY_SEARCH_LIMIT - used),
+        },
+      });
+    }
 
     const food = await discoverUsdaFood(parsed.chemical);
     if (food && !nutrient && !parsed.direct) {
@@ -36,7 +64,12 @@ export async function POST(request: Request) {
     const todayCount = await countSuccessfulSearchesToday(userId);
     if (todayCount >= DAILY_SEARCH_LIMIT) {
       return NextResponse.json(
-        { error: { code: "daily_limit_exceeded", message: `You have reached your limit of ${DAILY_SEARCH_LIMIT} searches today.` } },
+        {
+          error: {
+            code: "daily_limit_exceeded",
+            message: `You have reached your limit of ${DAILY_SEARCH_LIMIT} new searches today. Reports in your history are still free to reopen.`,
+          },
+        },
         { status: 429 },
       );
     }
@@ -56,15 +89,26 @@ export async function POST(request: Request) {
     }
 
     const report = await generateReport(evidence);
+    await saveCachedReport({ cacheKey, query: parsed.chemical, nutrient, evidence, report });
     await recordSearch({
       userId,
       query: query || parsed.chemical,
       nutrient,
       status: "success",
       sourceCount: evidence.sources.length,
+      cacheKey,
+      cached: false,
     });
 
-    return NextResponse.json({ data: { evidence, report } });
+    return NextResponse.json({
+      data: {
+        evidence,
+        report,
+        cached: false,
+        cacheKey,
+        remaining: Math.max(0, DAILY_SEARCH_LIMIT - todayCount - 1),
+      },
+    });
   } catch (error) {
     if (userId && query) {
       const message = error instanceof Error ? error.message : "Report generation failed.";
@@ -75,7 +119,7 @@ export async function POST(request: Request) {
         status: "failed",
         sourceCount: 0,
         errorMessage: message,
-      });
+      }).catch(() => undefined);
     }
 
     if (error instanceof ZodError) {

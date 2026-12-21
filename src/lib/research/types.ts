@@ -22,6 +22,12 @@ export type UsdaFoodDiscovery = {
   nutrients: UsdaNutrient[];
 };
 
+export type GhsClassification = {
+  signalWord?: string;
+  pictograms: string[];
+  hazardStatements: string[];
+};
+
 export type ChemicalIdentity = {
   cid: number;
   title: string;
@@ -29,12 +35,31 @@ export type ChemicalIdentity = {
   molecularWeight?: string;
   canonicalSmiles?: string;
   synonyms: string[];
+  structureImageUrl?: string;
+  xLogP?: number;
+  tpsa?: number;
+  hBondDonorCount?: number;
+  hBondAcceptorCount?: number;
+  rotatableBondCount?: number;
+  casNumber?: string;
+  eNumber?: string;
+  ghs?: GhsClassification;
+};
+
+export type SourceProvider = EvidenceSource["provider"];
+
+export type SourceStatus = {
+  provider: SourceProvider;
+  status: "found" | "no-match" | "unavailable";
+  count: number;
 };
 
 export type EvidenceBundle = {
   chemical: string;
   identity: ChemicalIdentity;
   sources: EvidenceSource[];
+  /** Per-provider outcome, so "no data" is distinguishable from "source failed". Optional for reports cached before this field existed. */
+  sourceStatuses?: SourceStatus[];
   resolvedFromFood?: string;
 };
 
@@ -70,6 +95,19 @@ export type ChemicalReport = {
 export type ReportResponse = {
   evidence: EvidenceBundle;
   report: ChemicalReport;
+  cached?: boolean;
+  cacheKey?: string;
+  remaining?: number;
+};
+
+export type HistoryEntry = {
+  cacheKey: string;
+  query: string;
+  nutrient: string | null;
+  title: string;
+  sourceCount: number;
+  bookmarked: boolean;
+  createdAt: string;
 };
 
 export type ResearchResponse = ReportResponse | {
