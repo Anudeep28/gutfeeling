@@ -67,3 +67,11 @@ CREATE TABLE IF NOT EXISTS dose_references (
 CREATE INDEX IF NOT EXISTS idx_dose_references_cas ON dose_references(cas_number);
 CREATE INDEX IF NOT EXISTS idx_dose_references_name ON dose_references(normalized_name);
 CREATE INDEX IF NOT EXISTS idx_dose_references_enumber ON dose_references(e_number);
+
+-- Phase 3: Open Food Facts product cache (ODbL; attribution shown in UI).
+-- Caching respects the API rate limits (~15 product reads/min/IP).
+CREATE TABLE IF NOT EXISTS product_cache (
+  barcode TEXT PRIMARY KEY,
+  data JSONB NOT NULL,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
