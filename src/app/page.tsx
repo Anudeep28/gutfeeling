@@ -23,6 +23,14 @@ import {
   type DoseAssessment,
 } from "@/lib/research/dose";
 import { isBarcode, type ProductDetail, type ProductSummary } from "@/lib/research/openfoodfacts";
+import {
+  evidenceMix,
+  formatPchembl,
+  STUDY_TYPE_LABELS,
+  type BioactivitySummary,
+  type StudyType,
+  type TrialSummary,
+} from "@/lib/research/evidence-quality";
 
 const examples = ["Caffeine", "Orange fruit", "E322", "58-08-2", "Curcumin"];
 const DAILY_SEARCH_LIMIT = 15;
@@ -535,6 +543,8 @@ function ReportView({ data }: { data: ReportResponse }) {
 
     {data.evidence.dose && <DoseCalculator dose={data.evidence.dose} />}
 
+    <EvidenceQuality data={data} />
+
     <div className="section-list">
       <p className="eyebrow">From intake to elimination</p>
       {report.intakeTimeline.map((stage, index) => <StageArticle key={`${stage.heading}-${index}`} stage={stage} index={index} />)}
@@ -588,7 +598,7 @@ function EvidenceLink({ source }: { source: EvidenceSource }) {
   return (
     <article className="source-card" id={`source-${source.id}`}>
       <a href={source.url} target="_blank" rel="noreferrer"><b>[{source.id}] {source.title}</b></a>
-      <span>{source.provider}{source.year ? ` · ${source.year}` : ""}{source.authors ? ` · ${source.authors}` : ""}</span>
+      <span>{source.provider}{source.year ? ` · ${source.year}` : ""}{source.studyType ? ` · ${STUDY_TYPE_LABELS[source.studyType]}` : ""}{source.authors ? ` · ${source.authors}` : ""}</span>
       {source.excerpt && (
         <details>
           <summary>Evidence excerpt</summary>
@@ -847,5 +857,98 @@ function BarcodeScanner({ onDetected }: { onDetected: (barcode: string) => void 
       )}
       {scanError && <p className="product-note" role="status">{scanError}</p>}
     </div>
+  );
+}
+
+function EvidenceQuality({ data }: { data: ReportResponse }) {
+  const mix = evidenceMix(data.evidence.sources.map((source) => source.studyType));
+  const mixEntries = (Object.entries(mix) as Array<[StudyType, number]>).sort((a, b) => b[1] - a[1]);
+  const mixTotal = mixEntries.reduce((sum, [, count]) => sum + count, 0);
+  const trials: TrialSummary | undefined = data.evidence.trials;
+  const bioactivity: BioactivitySummary | undefined = data.evidence.bioactivity;
+  if (mixTotal === 0 && !trials && !bioactivity) return null;
+
+  return (
+    <section className="evidence-quality" aria-label="Evidence quality">
+      <p className="eyebrow">Evidence quality</p>
+      <h3>What kind of evidence is this?</h3>
+
+      {mixTotal > 0 && (
+        <div className="evidence-mix">
+          <div className="mix-bar" role="img" aria-label={mixEntries.map(([type, count]) => `${STUDY_TYPE_LABELS[type]}: ${count}`).join(", ")}>
+            {mixEntries.map(([type, count]) => (
+              <span key={type} className={`mix-segment mix-${type}`} style={{ width: `${(count / mixTotal) * 100}%` }} />
+            ))}
+          </div>
+          <ul className="mix-legend">
+            {mixEntries.map(([type, count]) => (
+              <li key={type}><i className={`mix-dot mix-${type}`} />{STUDY_TYPE_LABELS[type]} · {count}</li>
+            ))}
+          </ul>
+          <p className="evidence-note">
+            Study types for the {mixTotal} literature sources in this report, tagged from publication
+            types and MeSH headings. A quick orientation, not a formal quality appraisal — and a
+            report built mostly on animal or cell studies should be read more cautiously than one
+            built on human trials.
+          </p>
+        </div>
+      )}
+
+      {trials && (
+        <div className="trials-panel">
+          <h4>Human trials · ClinicalTrials.gov</h4>
+          <div className="trial-numbers">
+            <div><span>Registered trials</span><b>{trials.total}</b></div>
+            <div><span>Completed</span><b>{trials.completed}</b></div>
+            <div><span>Recruiting</span><b>{trials.recruiting}</b></div>
+          </div>
+          <ul className="trial-list">
+            {trials.studies.slice(0, 4).map((study) => (
+              <li key={study.nctId}>
+                <a href={study.url} target="_blank" rel="noreferrer">{study.title}</a>
+                <small>
+                  {[study.nctId, study.status, study.phases.join(", "), study.startYear,
+                    study.enrollment ? `${study.enrollment} participants` : undefined, study.sponsor]
+                    .filter(Boolean).join(" · ")}
+                </small>
+              </li>
+            ))}
+          </ul>
+          <p className="evidence-note">
+            Registration means humans were studied in a trial naming this compound — often as a
+            supplement or drug at doses far above food. It is not evidence that it works, or that
+            dietary amounts are safe or unsafe.
+          </p>
+        </div>
+      )}
+
+      {bioactivity && (
+        <div className="bioactivity-panel">
+          <h4>Measured bioactivity · ChEMBL</h4>
+          <p className="evidence-note">
+            {bioactivity.totalActivities} laboratory activity records for {bioactivity.prefName || data.evidence.identity.title}
+            {bioactivity.maxPhase ? `, which ChEMBL records as reaching clinical phase ${bioactivity.maxPhase}` : ""}.
+            Most-measured targets below; potency is the median measured concentration
+            (IC50/Ki/EC50/Kd) in vitro.
+          </p>
+          <div className="target-table">
+            {bioactivity.targets.map((target) => (
+              <div key={target.target}>
+                <span>{target.target}</span>
+                <b>≈ {formatPchembl(target.medianPchembl)}</b>
+                <small>{target.standardTypes.join("/")} · {target.measurements} measurements · strongest {formatPchembl(target.bestPchembl)}</small>
+              </div>
+            ))}
+          </div>
+          <p className="evidence-note">
+            Potency in a dish or on an isolated protein is not an effect in a person eating food —
+            absorption, metabolism and dose decide that. Data: ChEMBL (EMBL-EBI), CC BY-SA 3.0 ·{" "}
+            <a href={`https://www.ebi.ac.uk/chembl/explore/compound/${bioactivity.chemblId}`} target="_blank" rel="noreferrer">
+              {bioactivity.chemblId}
+            </a>
+          </p>
+        </div>
+      )}
+    </section>
   );
 }

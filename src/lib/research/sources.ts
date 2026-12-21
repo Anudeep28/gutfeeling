@@ -4,6 +4,9 @@ import { getExamineReference } from "./examine";
 import { getKeggReactionSources } from "./kegg";
 import { getReactomeSources } from "./reactome";
 import { getUsdaFoodSources } from "./usda";
+import { getTrialSummary } from "./clinicaltrials";
+import { getBioactivitySummary } from "./chembl";
+import { classifyStudy, formatPchembl } from "./evidence-quality";
 import { extractIdentifiers, parseGhsClassification, structureImageUrl } from "./identity";
 import type { ChemicalIdentity, EvidenceBundle, EvidenceSource, GhsClassification, SourceProvider, SourceStatus } from "./types";
 
@@ -80,15 +83,21 @@ async function getPubChem(chemical: string) {
 async function getEuropePmc(chemical: string): Promise<EvidenceSource[]> {
   const url = new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
   url.search = new URLSearchParams({ query: `\"${chemical}\" AND (metabolism OR toxicology OR pharmacokinetics OR nutrition)`, format: "json", resultType: "core", pageSize: "6" }).toString();
-  const data = await fetchJson<{ resultList?: { result?: Array<{ id?: string; source?: string; title?: string; abstractText?: string; authorString?: string; pubYear?: string; doi?: string }> } }>(url.toString());
+  const data = await fetchJson<{ resultList?: { result?: Array<{ id?: string; source?: string; title?: string; abstractText?: string; authorString?: string; pubYear?: string; doi?: string; pubTypeList?: { pubType?: string[] }; meshHeadingList?: { meshHeading?: Array<{ descriptorName?: string }> } }> } }>(url.toString());
   return (data.resultList?.result || []).filter((item) => item.abstractText).map((item, index) => ({
     id: `EPMC-${index + 1}`,
-    provider: "Europe PMC",
+    provider: "Europe PMC" as const,
     title: item.title || "Untitled publication",
     url: item.doi ? `https://doi.org/${item.doi}` : `https://europepmc.org/article/${item.source}/${item.id}`,
     excerpt: item.abstractText!,
     authors: item.authorString,
     year: item.pubYear,
+    studyType: classifyStudy({
+      pubTypes: item.pubTypeList?.pubType,
+      meshHeadings: (item.meshHeadingList?.meshHeading || []).map((heading) => heading.descriptorName || ""),
+      title: item.title,
+      abstract: item.abstractText,
+    }),
   }));
 }
 
@@ -116,6 +125,14 @@ async function settle(promise: Promise<EvidenceSource[]>): Promise<Settled> {
   }
 }
 
+async function settleValue<T>(promise: Promise<T | null>): Promise<{ value: T | null; failed: boolean }> {
+  try {
+    return { value: await promise, failed: false };
+  } catch {
+    return { value: null, failed: true };
+  }
+}
+
 function toStatus(provider: SourceProvider, result: Settled, unavailable = false): SourceStatus {
   if (result.sources.length > 0) return { provider, status: "found", count: result.sources.length };
   return { provider, status: result.failed || unavailable ? "unavailable" : "no-match", count: 0 };
@@ -123,14 +140,41 @@ function toStatus(provider: SourceProvider, result: Settled, unavailable = false
 
 export async function gatherEvidence(chemical: string, foodSource?: EvidenceSource, foodQuery?: string): Promise<EvidenceBundle> {
   const pubchem = await getPubChem(chemical);
-  const [literature, efsa, usda, kegg, reactome, comptox] = await Promise.all([
+  const [literature, efsa, usda, kegg, reactome, comptox, trials, bioactivity] = await Promise.all([
     settle(getEuropePmc(pubchem.identity.title)),
     settle(getEfsa(pubchem.identity.title)),
     settle(foodSource ? Promise.resolve([foodSource]) : getUsdaFoodSources(chemical)),
     settle(getKeggReactionSources(pubchem.identity.cid)),
     settle(getReactomeSources(pubchem.identity.title)),
     settle(getCompToxSources(pubchem.identity.title)),
+    settleValue(getTrialSummary(pubchem.identity.title)),
+    settleValue(getBioactivitySummary(pubchem.identity.title)),
   ]);
+  const trialSources: EvidenceSource[] = trials.value
+    ? [{
+        id: "CT-1",
+        provider: "ClinicalTrials.gov",
+        title: `Registered human trials for ${pubchem.identity.title}`,
+        url: `https://clinicaltrials.gov/search?intr=${encodeURIComponent(pubchem.identity.title)}`,
+        excerpt:
+          `${trials.value.total} registered trials name ${pubchem.identity.title} as an intervention; ` +
+          `${trials.value.completed} completed, ${trials.value.recruiting} recruiting. ` +
+          `Recent examples: ${trials.value.studies.slice(0, 3).map((study) => `${study.title} (${study.nctId}, ${study.status})`).join("; ")}. ` +
+          `Registration shows humans were studied; it is not evidence of efficacy or safety at dietary doses.`,
+      }]
+    : [];
+  const chemblSources: EvidenceSource[] = bioactivity.value
+    ? [{
+        id: "CHEMBL-1",
+        provider: "ChEMBL",
+        title: `Measured bioactivity of ${bioactivity.value.prefName || pubchem.identity.title} (${bioactivity.value.chemblId})`,
+        url: `https://www.ebi.ac.uk/chembl/explore/compound/${bioactivity.value.chemblId}`,
+        excerpt:
+          `${bioactivity.value.totalActivities} ChEMBL activity records with potency values. ` +
+          `Most-measured targets: ${bioactivity.value.targets.map((target) => `${target.target} (median ${target.standardTypes.join("/")} ≈ ${formatPchembl(target.medianPchembl)}, ${target.measurements} measurements)`).join("; ")}. ` +
+          `These are in-vitro measurements, not effects at dietary doses.`,
+      }]
+    : [];
   const dri = getDriSources(pubchem.identity.title);
   const examine = getExamineReference(chemical);
   const sourceStatuses: SourceStatus[] = [
@@ -143,6 +187,8 @@ export async function gatherEvidence(chemical: string, foodSource?: EvidenceSour
     toStatus("KEGG", kegg),
     toStatus("Reactome", reactome),
     toStatus("EPA CompTox", comptox, !process.env.CTX_API_KEY),
+    toStatus("ClinicalTrials.gov", { sources: trialSources, failed: trials.failed }),
+    toStatus("ChEMBL", { sources: chemblSources, failed: bioactivity.failed }),
     { provider: "WHO/EU DRI", status: dri.length > 0 ? "found" : "no-match", count: dri.length },
     { provider: "Examine.com", status: "found", count: 1 },
   ];
@@ -157,10 +203,14 @@ export async function gatherEvidence(chemical: string, foodSource?: EvidenceSour
       ...kegg.sources,
       ...reactome.sources,
       ...comptox.sources,
+      ...trialSources,
+      ...chemblSources,
       ...dri,
       examine,
     ],
     sourceStatuses,
+    trials: trials.value || undefined,
+    bioactivity: bioactivity.value || undefined,
     resolvedFromFood: foodQuery,
   };
 }
