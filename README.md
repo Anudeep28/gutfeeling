@@ -12,6 +12,33 @@ An evidence-led food chemical research app. It resolves a compound through PubCh
 6. Optional but recommended: load EFSA OpenFoodTox dose reference values with `npm run ingest:openfoodtox` (downloads the OFT3.0 export from Zenodo and fills the `dose_references` table; `-- --dry-run` previews, `-- --file ./OFT3.0.xlsx` uses a local copy). Without it, reports simply omit the dose calculator and show OpenFoodTox as unavailable.
 7. Run `npm run dev` and open `http://localhost:3000`.
 
+## Self-hosting with Docker (Ubuntu server)
+
+The app ships as a multi-stage Docker image (Next.js standalone output, non-root) plus a Compose file with PostgreSQL:
+
+```bash
+# On the server, with Docker + Compose plugin installed:
+git clone https://github.com/Anudeep28/gutfeeling.git
+cd gutfeeling
+cp .env.example .env
+nano .env            # set POSTGRES_PASSWORD, JWT_SECRET, ADMIN_*, DEEPSEEK_API_KEY, ...
+docker compose up -d --build
+docker compose --profile tools run --rm ingest   # once: EFSA OpenFoodTox dose data
+```
+
+The app is then at `http://<server>:3000` (change with `APP_PORT` in `.env`). The database schema is created automatically on first request, Postgres data persists in the `pgdata` volume, and Postgres itself is not exposed outside the Compose network.
+
+Updating later:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Useful commands: `docker compose logs -f app`, `docker compose ps`, and a database backup with `docker compose exec db pg_dump -U molecular molecular_table > backup.sql`.
+
+For public use, put a reverse proxy with HTTPS in front (for example Caddy: `your-domain { reverse_proxy localhost:3000 }`). HTTPS is also required for camera barcode scanning outside localhost.
+
 ## Authentication & usage limits
 
 - Users must register or sign in to search.
