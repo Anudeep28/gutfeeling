@@ -32,6 +32,7 @@ import {
   type TrialSummary,
 } from "@/lib/research/evidence-quality";
 import { compareRows } from "@/lib/research/compare";
+import { shareCardContent, shareCardFileName, wrapText } from "@/lib/research/share-card";
 
 const examples = ["Caffeine", "Orange fruit", "E322", "58-08-2", "Curcumin"];
 const DAILY_SEARCH_LIMIT = 15;
@@ -511,6 +512,59 @@ function ReportView({ data }: { data: ReportResponse }) {
   const [copied, setCopied] = useState(false);
   const [summaryLanguage, setSummaryLanguage] = useState<"en" | "mr">("en");
 
+  function downloadShareCard() {
+    const card = shareCardContent(data, summaryLanguage);
+    const width = 1080;
+    const height = 1350;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#f6f1e7";
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = "#17231d";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(36, 36, width - 72, height - 72);
+    const left = 84;
+    const maxWidth = width - left * 2;
+    let y = 150;
+    ctx.fillStyle = "#5c6b62";
+    ctx.font = "600 30px 'DM Mono', monospace";
+    ctx.fillText("MOLECULAR TABLE", left, y);
+    y += 96;
+    ctx.fillStyle = "#17231d";
+    ctx.font = "700 76px Georgia, serif";
+    for (const line of wrapText(card.title, 22)) { ctx.fillText(line, left, y); y += 88; }
+    y += 6;
+    ctx.font = "600 34px 'DM Mono', monospace";
+    ctx.fillStyle = "#8a5a13";
+    ctx.fillText(card.verdict.toUpperCase(), left, y);
+    y += 72;
+    ctx.fillStyle = "#17231d";
+    ctx.font = "40px Georgia, serif";
+    for (const line of wrapText(card.summary, 42).slice(0, 10)) { ctx.fillText(line, left, y); y += 56; }
+    y += 36;
+    ctx.strokeStyle = "#c9bfa8";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - left, y); ctx.stroke();
+    y += 64;
+    ctx.font = "34px 'DM Mono', monospace";
+    ctx.fillStyle = "#33413a";
+    for (const fact of card.facts.slice(0, 6)) {
+      for (const line of wrapText(fact, 48)) { ctx.fillText(line, left, y); y += 48; }
+    }
+    ctx.font = "28px Georgia, serif";
+    ctx.fillStyle = "#5c6b62";
+    let footerY = height - 170;
+    for (const line of wrapText(card.footer, 58)) { ctx.fillText(line, left, footerY); footerY += 40; }
+    void maxWidth;
+    const link = document.createElement("a");
+    link.download = shareCardFileName(data);
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  }
+
   async function copyShareLink() {
     if (!data.cacheKey) return;
     const url = `${window.location.origin}${window.location.pathname}?report=${encodeURIComponent(data.cacheKey)}`;
@@ -560,11 +614,19 @@ function ReportView({ data }: { data: ReportResponse }) {
             {identity.synonyms.map((synonym) => <em key={synonym}>{synonym}</em>)}
           </div>
         )}
-        {data.cacheKey && (
-          <button className="share-link" onClick={() => void copyShareLink()}>
-            {copied ? "Link copied ✓" : "Copy share link"}
+        <div className="report-actions">
+          {data.cacheKey && (
+            <button className="share-link" onClick={() => void copyShareLink()}>
+              {copied ? "Link copied ✓" : "Copy share link"}
+            </button>
+          )}
+          <button className="share-link" onClick={downloadShareCard}>
+            Download share card (PNG)
           </button>
-        )}
+          <button className="share-link" onClick={() => window.print()}>
+            Print / save PDF
+          </button>
+        </div>
       </div>
       <div className="identity-card">
         {identity.structureImageUrl
