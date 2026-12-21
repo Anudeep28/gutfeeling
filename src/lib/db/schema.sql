@@ -41,3 +41,29 @@ CREATE TABLE IF NOT EXISTS report_cache (
 CREATE INDEX IF NOT EXISTS idx_searches_user_created ON searches(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_searches_user_cache_key ON searches(user_id, cache_key);
 CREATE INDEX IF NOT EXISTS idx_report_cache_cid ON report_cache(cid);
+
+-- Phase 2: EFSA OpenFoodTox health-based guidance values (ADI/TDI/UL/ARfD),
+-- loaded by `npm run ingest:openfoodtox`. The dataset is CC BY-ND 4.0, so
+-- transformed records live only in this database and are never committed.
+CREATE TABLE IF NOT EXISTS dose_references (
+  id SERIAL PRIMARY KEY,
+  substance TEXT NOT NULL,
+  normalized_name TEXT NOT NULL,
+  aliases TEXT[] NOT NULL DEFAULT '{}',
+  cas_number TEXT,
+  e_number TEXT,
+  kind TEXT NOT NULL,
+  value DOUBLE PRECISION NOT NULL,
+  unit TEXT NOT NULL,
+  mg_per_kg_bw_per_day DOUBLE PRECISION,
+  mg_per_day DOUBLE PRECISION,
+  population TEXT,
+  source_title TEXT,
+  source_url TEXT,
+  year INTEGER,
+  ingested_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dose_references_cas ON dose_references(cas_number);
+CREATE INDEX IF NOT EXISTS idx_dose_references_name ON dose_references(normalized_name);
+CREATE INDEX IF NOT EXISTS idx_dose_references_enumber ON dose_references(e_number);
