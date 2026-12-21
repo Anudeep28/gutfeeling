@@ -22,6 +22,7 @@ import {
   percentOfBudget,
   type DoseAssessment,
 } from "@/lib/research/dose";
+import { isBarcode, type ProductDetail, type ProductSummary } from "@/lib/research/openfoodfacts";
 
 const examples = ["Caffeine", "Orange fruit", "E322", "58-08-2", "Curcumin"];
 const DAILY_SEARCH_LIMIT = 15;
@@ -44,6 +45,12 @@ export default function Home() {
   const [authLoading, setAuthLoading] = useState(true);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [viewMode, setViewMode] = useState<"molecule" | "product">("molecule");
+  const [productQuery, setProductQuery] = useState("");
+  const [productResults, setProductResults] = useState<ProductSummary[]>([]);
+  const [product, setProduct] = useState<ProductDetail | null>(null);
+  const [productLoading, setProductLoading] = useState(false);
+  const [productError, setProductError] = useState("");
   const suggestionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadHistory = useCallback(async () => {
@@ -87,8 +94,15 @@ export default function Home() {
         setUser(payload.data.user);
         setRemaining(payload.data.remaining);
         void loadHistory();
-        const shared = new URLSearchParams(window.location.search).get("report");
+        const params = new URLSearchParams(window.location.search);
+        const shared = params.get("report");
         if (shared) void openCachedReport(shared);
+        const sharedBarcode = params.get("barcode");
+        if (sharedBarcode && isBarcode(sharedBarcode)) {
+          setViewMode("product");
+          setProductQuery(sharedBarcode);
+          void lookupProduct(sharedBarcode);
+        }
       } catch {
         window.location.href = "/login";
       } finally {
@@ -106,6 +120,59 @@ export default function Home() {
     );
     return () => clearInterval(timer);
   }, [loading]);
+
+  async function lookupProduct(barcode: string) {
+    setProductLoading(true);
+    setProductError("");
+    setProductResults([]);
+    try {
+      const response = await fetch(`/api/products?barcode=${encodeURIComponent(barcode)}`);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error?.message || "Product lookup failed.");
+      setProduct(payload.data.product as ProductDetail);
+    } catch (lookupError) {
+      setProduct(null);
+      setProductError(lookupError instanceof Error ? lookupError.message : "Product lookup failed.");
+    } finally {
+      setProductLoading(false);
+    }
+  }
+
+  async function searchProductNames(queryText: string) {
+    setProductLoading(true);
+    setProductError("");
+    setProduct(null);
+    try {
+      const response = await fetch(`/api/products?q=${encodeURIComponent(queryText)}`);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error?.message || "Product search failed.");
+      const products = (payload.data.products || []) as ProductSummary[];
+      setProductResults(products);
+      if (products.length === 0) {
+        setProductError("No packaged products matched that name in Open Food Facts. Try the barcode from the pack.");
+      }
+    } catch (searchError) {
+      setProductResults([]);
+      setProductError(searchError instanceof Error ? searchError.message : "Product search failed.");
+    } finally {
+      setProductLoading(false);
+    }
+  }
+
+  function productSearch(event: FormEvent) {
+    event.preventDefault();
+    const queryText = productQuery.trim();
+    if (!queryText) return;
+    if (isBarcode(queryText)) void lookupProduct(queryText);
+    else void searchProductNames(queryText);
+  }
+
+  function openAdditive(code: string) {
+    setViewMode("molecule");
+    setChemical(code);
+    setSelection(null);
+    void requestResearch(undefined, true, code);
+  }
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -208,7 +275,32 @@ export default function Home() {
       <section className="hero" id="top">
         <p className="eyebrow">Evidence-led food chemistry</p>
         <h1>From molecule<br />to <em>meaning.</em></h1>
-        <p className="intro">Enter a food, nutrient, chemical, E-number (E322) or CAS number (58-08-2). Foods are matched in USDA first so you can choose a measured nutrient; individual compounds continue through the scientific evidence sources even when USDA has no match. Repeat searches reopen instantly and do not count against your daily limit.</p>
+        <p className="intro">Enter a food, nutrient, chemical, E-number (E322) or CAS number (58-08-2) — or look up a packaged product by barcode and tap any additive on its label. Repeat searches reopen instantly and do not count against your daily limit.</p>
+        <div className="view-tabs" role="tablist" aria-label="Search mode">
+          <button type="button" role="tab" aria-selected={viewMode === "molecule"} className={viewMode === "molecule" ? "active" : ""} onClick={() => setViewMode("molecule")}>Molecule / food</button>
+          <button type="button" role="tab" aria-selected={viewMode === "product"} className={viewMode === "product" ? "active" : ""} onClick={() => setViewMode("product")}>Packaged product</button>
+        </div>
+        {viewMode === "product" ? (
+          <form onSubmit={productSearch}>
+            <label htmlFor="product">Barcode or product name</label>
+            <div className="search">
+              <input
+                id="product"
+                value={productQuery}
+                onChange={(event) => setProductQuery(event.target.value)}
+                placeholder="e.g. 8901058022193 or Maggi noodles"
+                maxLength={80}
+                autoComplete="off"
+                inputMode="search"
+              />
+              <button disabled={productLoading}>{productLoading ? "Looking up…" : "Look up product →"}</button>
+            </div>
+            <BarcodeScanner onDetected={(barcode) => { setProductQuery(barcode); void lookupProduct(barcode); }} />
+            <p className="product-note">Product data from Open Food Facts (crowdsourced, ODbL). Lookups are free and do not count against your daily report limit — a report starts when you tap an additive.</p>
+            {productError && <p className="error" role="alert">{productError}</p>}
+          </form>
+        ) : (
+        <>
         <form onSubmit={research}>
           <label htmlFor="chemical">Food, nutrient, chemical, E-number or CAS number</label>
           <div className="search">
@@ -243,7 +335,34 @@ export default function Home() {
         </form>
         <div className="examples"><span>Try</span>{examples.map((example) => <button key={example} onClick={() => setChemical(example)}>{example}</button>)}</div>
         {error && <p className="error" role="alert">{error}</p>}
+        </>)}
       </section>
+
+      {viewMode === "product" && productResults.length > 0 && !product && (
+        <section className="product-results" aria-label="Product search results">
+          <p className="eyebrow">Open Food Facts matches</p>
+          <div className="product-list">
+            {productResults.map((entry) => (
+              <button key={entry.barcode} className="product-row" onClick={() => { setProductQuery(entry.barcode); void lookupProduct(entry.barcode); }}>
+                {entry.imageUrl ? <img src={entry.imageUrl} alt="" width={54} height={54} loading="lazy" /> : <span className="product-thumb-empty" />}
+                <span className="product-row-main">
+                  <b>{entry.name}</b>
+                  <small>{[entry.brands, entry.quantity, entry.countries.includes("india") ? "India" : entry.countries[0]].filter(Boolean).join(" · ")}</small>
+                </span>
+                <span className="product-row-badges">
+                  {entry.nutriScore && <i className={`nutriscore grade-${entry.nutriScore.toLowerCase()}`}>{entry.nutriScore}</i>}
+                  {entry.novaGroup && <i className="nova">NOVA {entry.novaGroup}</i>}
+                  {entry.additives.length > 0 && <i className="additive-count">{entry.additives.length} additives</i>}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {viewMode === "product" && product && (
+        <ProductCard product={product} onAdditive={openAdditive} />
+      )}
 
       {history.length > 0 && !loading && (
         <section className="history" id="history">
@@ -306,7 +425,7 @@ export default function Home() {
 
       {result && <ReportView data={result} />}
       <footer>
-        <div>Built by Eneru · Powered by PubChem, Europe PMC, EFSA, USDA FoodData Central, KEGG, Reactome, WHO/EU DRI, Examine.com, and DeepSeek</div>
+        <div>Built by Eneru · Powered by PubChem, Europe PMC, EFSA, USDA FoodData Central, KEGG, Reactome, WHO/EU DRI, Examine.com, Open Food Facts, and DeepSeek</div>
         <div>Research aid only · Not medical advice · Verify decisions with qualified professionals</div>
       </footer>
     </main>
@@ -583,5 +702,150 @@ function DoseCalculator({ dose }: { dose: DoseAssessment }) {
         . Values are for the substance as assessed by EFSA; check the opinion for scope and group ADIs.
       </p>
     </section>
+  );
+}
+
+function ProductCard({ product, onAdditive }: { product: ProductDetail; onAdditive: (code: string) => void }) {
+  const nutrients: Array<[string, number | undefined, string]> = [
+    ["Energy", product.nutrientsPer100g.energyKcal, "kcal"],
+    ["Fat", product.nutrientsPer100g.fat, "g"],
+    ["Saturated fat", product.nutrientsPer100g.saturatedFat, "g"],
+    ["Carbohydrates", product.nutrientsPer100g.carbohydrates, "g"],
+    ["Sugars", product.nutrientsPer100g.sugars, "g"],
+    ["Fibre", product.nutrientsPer100g.fiber, "g"],
+    ["Protein", product.nutrientsPer100g.proteins, "g"],
+    ["Salt", product.nutrientsPer100g.salt, "g"],
+  ];
+  const shownNutrients = nutrients.filter(([, value]) => value !== undefined);
+  return (
+    <section className="product-card" aria-label={`Product ${product.name}`}>
+      <div className="product-head">
+        {product.imageUrl && <img src={product.imageUrl} alt={product.name} width={120} height={120} />}
+        <div>
+          <p className="eyebrow">Packaged product · {product.barcode}</p>
+          <h2>{product.name}</h2>
+          <p className="product-meta">
+            {[product.brands, product.quantity, product.servingSize ? `serving ${product.servingSize}` : undefined,
+              product.countries.includes("india") ? "Sold in India" : undefined].filter(Boolean).join(" · ")}
+          </p>
+          <div className="product-badges">
+            {product.nutriScore && <span className={`nutriscore big grade-${product.nutriScore.toLowerCase()}`}>Nutri-Score {product.nutriScore}</span>}
+            {product.novaGroup && <span className="nova big">NOVA {product.novaGroup}{product.novaGroup === 4 ? " · ultra-processed" : ""}</span>}
+            {product.allergens.length > 0 && <span className="allergens">Allergens: {product.allergens.join(", ")}</span>}
+          </div>
+        </div>
+      </div>
+
+      <div className="product-additives">
+        <h3>Additives on this label</h3>
+        {product.additives.length > 0 ? (
+          <>
+            <p>Tap one to build its evidence report — identity, literature, EFSA guidance value and dose calculator included.</p>
+            <div className="additive-chips">
+              {product.additives.map((additive) => (
+                <button key={additive.code} onClick={() => onAdditive(additive.code)}>
+                  <b>{additive.code}</b>{additive.name ? <span>{additive.name}</span> : null}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p>No additives are recorded for this product in Open Food Facts. That can mean none are used, or the label has not been fully transcribed — check the pack.</p>
+        )}
+      </div>
+
+      {product.ingredientsText && (
+        <div className="product-ingredients">
+          <h3>Ingredients</h3>
+          <p>{product.ingredientsText}</p>
+        </div>
+      )}
+
+      {shownNutrients.length > 0 && (
+        <div className="product-nutrients">
+          <h3>Nutrition per 100 g</h3>
+          <div className="nutrient-table">
+            {shownNutrients.map(([label, value, unit]) => (
+              <div key={label}><span>{label}</span><b>{value} {unit}</b></div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <p className="product-source">
+        Data: <a href={product.url} target="_blank" rel="noreferrer">Open Food Facts</a> (Open Database License).
+        Crowdsourced from product labels — formulations change, so the pack in your hand wins over this page.
+        Nutri-Score and NOVA describe the whole product, not any single additive.
+      </p>
+    </section>
+  );
+}
+
+function BarcodeScanner({ onDetected }: { onDetected: (barcode: string) => void }) {
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState("");
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stop = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setScanning(false);
+  }, []);
+
+  useEffect(() => stop, [stop]);
+
+  async function start() {
+    setScanError("");
+    const Detector = (window as unknown as { BarcodeDetector?: new (options?: object) => { detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector;
+    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+      setScanError("Camera barcode scanning is not supported in this browser. Type the barcode from the pack instead.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      streamRef.current = stream;
+      setScanning(true);
+      requestAnimationFrame(async () => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => undefined);
+        }
+        const detector = new Detector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
+        const tick = async () => {
+          if (!streamRef.current || !videoRef.current) return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            const found = codes.map((code) => code.rawValue).find((value) => isBarcode(value));
+            if (found) {
+              stop();
+              onDetected(found);
+              return;
+            }
+          } catch {
+            // Keep scanning; a frame without a readable code is normal.
+          }
+          requestAnimationFrame(() => void tick());
+        };
+        void tick();
+      });
+    } catch {
+      setScanError("Camera access was blocked. Allow camera permission, or type the barcode from the pack.");
+      stop();
+    }
+  }
+
+  return (
+    <div className="barcode-scanner">
+      {!scanning ? (
+        <button type="button" className="scan-button" onClick={() => void start()}>Scan barcode with camera</button>
+      ) : (
+        <>
+          <video ref={videoRef} className="scan-video" muted playsInline aria-label="Camera preview for barcode scanning" />
+          <button type="button" className="scan-button" onClick={stop}>Stop scanning</button>
+        </>
+      )}
+      {scanError && <p className="product-note" role="status">{scanError}</p>}
+    </div>
   );
 }
