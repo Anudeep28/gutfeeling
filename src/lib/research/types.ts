@@ -1,6 +1,6 @@
 export type EvidenceSource = {
   id: string;
-  provider: "PubChem" | "Europe PMC" | "EFSA Journal" | "USDA" | "KEGG" | "Examine.com" | "Reactome" | "WHO/EU DRI" | "EPA CompTox";
+  provider: "PubChem" | "Europe PMC" | "EFSA Journal" | "EFSA OpenFoodTox" | "USDA" | "KEGG" | "Examine.com" | "Reactome" | "WHO/EU DRI" | "EPA CompTox";
   title: string;
   url: string;
   excerpt: string;
@@ -54,12 +54,16 @@ export type SourceStatus = {
   count: number;
 };
 
+import type { DoseAssessment } from "./dose";
+
 export type EvidenceBundle = {
   chemical: string;
   identity: ChemicalIdentity;
   sources: EvidenceSource[];
   /** Per-provider outcome, so "no data" is distinguishable from "source failed". Optional for reports cached before this field existed. */
   sourceStatuses?: SourceStatus[];
+  /** EFSA OpenFoodTox guidance values for the dose calculator, when ingested and matched. */
+  dose?: DoseAssessment;
   resolvedFromFood?: string;
 };
 

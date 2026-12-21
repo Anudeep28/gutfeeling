@@ -3,6 +3,7 @@ import { ensureInitialized } from "@/lib/db/init";
 import { getSession } from "@/lib/auth/session";
 import { getCachedReport, getUserHistory, setBookmark } from "@/lib/db/reports";
 import { recordSearch } from "@/lib/db/searches";
+import { attachDoseAssessment } from "@/lib/db/dose";
 
 /**
  * GET /api/reports/history            -> the signed-in user's report history
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
       cached: true,
     });
     return NextResponse.json({
-      data: { evidence: cached.evidence, report: cached.report, cached: true, cacheKey },
+      data: { evidence: await attachDoseAssessment(cached.evidence), report: cached.report, cached: true, cacheKey },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to load history.";

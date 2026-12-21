@@ -9,6 +9,7 @@ import { ensureInitialized } from "@/lib/db/init";
 import { getSession } from "@/lib/auth/session";
 import { countSuccessfulSearchesToday, recordSearch } from "@/lib/db/searches";
 import { getCachedReport, saveCachedReport } from "@/lib/db/reports";
+import { attachDoseAssessment } from "@/lib/db/dose";
 
 const DAILY_SEARCH_LIMIT = 15;
 
@@ -35,6 +36,12 @@ export async function POST(request: Request) {
     // DeepSeek call, and no charge against the daily limit.
     const cached = await getCachedReport(cacheKey);
     if (cached) {
+      const evidence = await attachDoseAssessment(cached.evidence);
+      if (evidence !== cached.evidence) {
+        await saveCachedReport({ cacheKey, query: parsed.chemical, nutrient, evidence, report: cached.report }).catch(
+          () => undefined,
+        );
+      }
       await recordSearch({
         userId,
         query: parsed.chemical,
@@ -47,7 +54,7 @@ export async function POST(request: Request) {
       const used = await countSuccessfulSearchesToday(userId);
       return NextResponse.json({
         data: {
-          evidence: cached.evidence,
+          evidence,
           report: cached.report,
           cached: true,
           cacheKey,
@@ -88,6 +95,7 @@ export async function POST(request: Request) {
       evidence = await gatherEvidence(parsed.chemical);
     }
 
+    evidence = await attachDoseAssessment(evidence);
     const report = await generateReport(evidence);
     await saveCachedReport({ cacheKey, query: parsed.chemical, nutrient, evidence, report });
     await recordSearch({

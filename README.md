@@ -9,7 +9,8 @@ An evidence-led food chemical research app. It resolves a compound through PubCh
 3. Set a strong random `JWT_SECRET` (at least 32 characters).
 4. Add your DeepSeek API key to `DEEPSEEK_API_KEY`, USDA key to `USDA_API_KEY`, and EPA CompTox key to `CTX_API_KEY`.
 5. Optionally set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create an admin account on first request.
-6. Run `npm run dev` and open `http://localhost:3000`.
+6. Optional but recommended: load EFSA OpenFoodTox dose reference values with `npm run ingest:openfoodtox` (downloads the OFT3.0 export from Zenodo and fills the `dose_references` table; `-- --dry-run` previews, `-- --file ./OFT3.0.xlsx` uses a local copy). Without it, reports simply omit the dose calculator and show OpenFoodTox as unavailable.
+7. Run `npm run dev` and open `http://localhost:3000`.
 
 ## Authentication & usage limits
 
@@ -26,6 +27,7 @@ An evidence-led food chemical research app. It resolves a compound through PubCh
 - `npm run test:coverage` — coverage report
 - `npm run lint` — ESLint
 - `npm run build` — production build
+- `npm run ingest:openfoodtox` — (re)load EFSA OpenFoodTox ADI/TDI/UL/ARfD values into PostgreSQL
 
 ## Evidence model
 
@@ -39,6 +41,8 @@ An evidence-led food chemical research app. It resolves a compound through PubCh
 - **WHO/EU DRI:** adult daily intake reference values (RDA/AI and upper limits) for common vitamins, minerals, and macronutrients; skipped when the queried chemical is not a covered nutrient.
 - **Examine.com:** human-readable search reference for supplement evidence, dosage, and safety. No structured data is fetched because Examine.com does not offer a public API.
 - **DeepSeek:** synthesis only. The prompt requires claims to cite retrieved source IDs and to distinguish established evidence from mechanistic inference.
+
+When OpenFoodTox data is ingested and the compound matches (by CAS number, E-number, or exact name/alias), the report includes a **dose calculator**: EFSA's health-based guidance value (ADI/TDI/TWI/UL/ARfD) becomes a daily budget for the reader's body weight, and a portion amount — or concentration × portion size — is shown as a percentage of that budget, framed as a lifetime daily average rather than a safe/harmful line. OpenFoodTox is published under CC BY-ND 4.0, so transformed records are stored only in the app's database and never committed to this repository; attribution is shown with every value.
 
 The report header shows an identity card (structure, properties, synonyms, GHS handling hazards), per-source coverage chips (found / no match / unavailable, so a missing API key is not mistaken for missing data), and citations that jump to the source excerpt in the evidence ledger. Users get a bookmarkable History of their reports and a copyable share link per report.
 

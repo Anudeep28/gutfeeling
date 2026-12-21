@@ -12,6 +12,16 @@ import type {
   SourceStatus,
   UsdaFoodDiscovery,
 } from "@/lib/research/types";
+import {
+  dailyBudgetMg,
+  doseBand,
+  doseBandMessage,
+  DOSE_KIND_LABELS,
+  formatMg,
+  intakeMg,
+  percentOfBudget,
+  type DoseAssessment,
+} from "@/lib/research/dose";
 
 const examples = ["Caffeine", "Orange fruit", "E322", "58-08-2", "Curcumin"];
 const DAILY_SEARCH_LIMIT = 15;
@@ -404,6 +414,8 @@ function ReportView({ data }: { data: ReportResponse }) {
       ))}
     </div>
 
+    {data.evidence.dose && <DoseCalculator dose={data.evidence.dose} />}
+
     <div className="section-list">
       <p className="eyebrow">From intake to elimination</p>
       {report.intakeTimeline.map((stage, index) => <StageArticle key={`${stage.heading}-${index}`} stage={stage} index={index} />)}
@@ -465,5 +477,111 @@ function EvidenceLink({ source }: { source: EvidenceSource }) {
         </details>
       )}
     </article>
+  );
+}
+
+function DoseCalculator({ dose }: { dose: DoseAssessment }) {
+  const [referenceIndex, setReferenceIndex] = useState(0);
+  const [bodyWeight, setBodyWeight] = useState(60);
+  const [mode, setMode] = useState<"portion" | "concentration">("portion");
+  const [portionMg, setPortionMg] = useState(100);
+  const [concentration, setConcentration] = useState(50);
+  const [portionGrams, setPortionGrams] = useState(330);
+
+  const reference = dose.references[Math.min(referenceIndex, dose.references.length - 1)];
+  const budget = dailyBudgetMg(reference, bodyWeight);
+  const intake = mode === "portion" ? Math.max(0, portionMg || 0) : intakeMg(concentration || 0, portionGrams || 0);
+  const percent = budget ? percentOfBudget(intake, budget) : null;
+  const band = percent !== null ? doseBand(percent) : null;
+
+  return (
+    <section className="dose-calculator" aria-label="Dose calculator">
+      <p className="eyebrow">Dose calculator · EFSA OpenFoodTox</p>
+      <h3>How much is a lot, for you?</h3>
+      <p className="dose-intro">
+        EFSA set a {DOSE_KIND_LABELS[reference.kind].toLowerCase()} of{" "}
+        <b>{reference.value} {reference.unit}</b>
+        {reference.population ? ` for ${reference.population}` : ""}
+        {reference.year ? ` (${reference.year})` : ""}. That is a lifetime daily average with
+        safety factors built in — not a line between safe and harmful.
+      </p>
+
+      {dose.references.length > 1 && (
+        <label className="dose-field">
+          Guidance value
+          <select value={referenceIndex} onChange={(event) => setReferenceIndex(Number(event.target.value))}>
+            {dose.references.map((entry, index) => (
+              <option key={`${entry.kind}-${entry.value}-${entry.unit}-${entry.population}-${entry.year}-${index}`} value={index}>
+                {entry.kind} {entry.value} {entry.unit}
+                {entry.population ? ` · ${entry.population}` : ""}
+                {entry.year ? ` · ${entry.year}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <div className="dose-grid">
+        <label className="dose-field">
+          Your body weight (kg)
+          <input type="number" min={5} max={300} value={bodyWeight}
+            onChange={(event) => setBodyWeight(Number(event.target.value))} />
+        </label>
+        <div className="dose-field">
+          <span>Intake from</span>
+          <div className="dose-mode">
+            <button type="button" className={mode === "portion" ? "active" : ""} onClick={() => setMode("portion")}>
+              Amount in portion
+            </button>
+            <button type="button" className={mode === "concentration" ? "active" : ""} onClick={() => setMode("concentration")}>
+              Concentration × portion
+            </button>
+          </div>
+        </div>
+        {mode === "portion" ? (
+          <label className="dose-field">
+            Amount in your portion (mg)
+            <input type="number" min={0} value={portionMg}
+              onChange={(event) => setPortionMg(Number(event.target.value))} />
+          </label>
+        ) : (
+          <>
+            <label className="dose-field">
+              Concentration (mg per 100 g)
+              <input type="number" min={0} value={concentration}
+                onChange={(event) => setConcentration(Number(event.target.value))} />
+            </label>
+            <label className="dose-field">
+              Portion size (g)
+              <input type="number" min={0} value={portionGrams}
+                onChange={(event) => setPortionGrams(Number(event.target.value))} />
+            </label>
+          </>
+        )}
+      </div>
+
+      {budget !== null && percent !== null && band ? (
+        <div className="dose-result">
+          <div className="dose-numbers">
+            <div><span>Your daily budget</span><b>{formatMg(budget)}</b></div>
+            <div><span>This portion</span><b>{formatMg(intake)}</b></div>
+            <div><span>Share of budget</span><b>{percent < 1 ? percent.toFixed(2) : percent.toFixed(0)}%</b></div>
+          </div>
+          <div className="dose-gauge" role="img" aria-label={`${percent.toFixed(0)} percent of the daily ${reference.kind}`}>
+            <div className={`dose-gauge-fill ${band}`} style={{ width: `${Math.min(percent, 100)}%` }} />
+          </div>
+          <p className="dose-message">{doseBandMessage(band, reference.kind)}</p>
+        </div>
+      ) : (
+        <p className="dose-message">Enter a body weight to see your daily budget.</p>
+      )}
+
+      <p className="dose-source">
+        Source: EFSA OpenFoodTox 3.0 (CC BY-ND 4.0)
+        {reference.sourceTitle ? <> · {reference.sourceTitle}</> : null}
+        {reference.sourceUrl ? <> · <a href={reference.sourceUrl} target="_blank" rel="noreferrer">EFSA opinion</a></> : null}
+        . Values are for the substance as assessed by EFSA; check the opinion for scope and group ADIs.
+      </p>
+    </section>
   );
 }

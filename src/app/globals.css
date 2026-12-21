@@ -116,3 +116,27 @@ footer { padding:30px 5vw; border-top:1px solid var(--line); font:10px "DM Mono"
 .source-card summary { cursor:pointer; font:11px "DM Mono",monospace; text-transform:uppercase; color:var(--muted); }
 .source-card details p { color:var(--muted); line-height:1.65; font-size:14px; max-width:860px; }
 @media(max-width:750px){.history{padding:60px 6vw}.identity-card{width:100%}}
+
+/* Phase 2: dose calculator */
+.dose-calculator { margin:60px 0; border:1px solid var(--ink); padding:36px; background:#fffdf4; }
+.dose-calculator h3 { margin:10px 0 14px; font-size:30px; }
+.dose-intro { color:var(--muted); line-height:1.7; max-width:760px; }
+.dose-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:18px; margin:26px 0; }
+.dose-field { display:flex; flex-direction:column; gap:8px; font:11px "DM Mono",monospace; text-transform:uppercase; color:var(--muted); }
+.dose-field input,.dose-field select { padding:13px; border:1px solid var(--line); background:transparent; font-size:16px; color:var(--ink); outline:none; text-transform:none; }
+.dose-field input:focus,.dose-field select:focus { border-color:var(--ink); }
+.dose-mode { display:flex; border:1px solid var(--line); }
+.dose-mode button { flex:1; border:0; background:transparent; padding:12px 8px; cursor:pointer; font-size:12px; }
+.dose-mode button.active { background:var(--ink); color:white; }
+.dose-numbers { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--line); border:1px solid var(--line); }
+.dose-numbers div { background:var(--paper); padding:20px; display:flex; flex-direction:column; gap:8px; }
+.dose-numbers span { font:11px "DM Mono",monospace; text-transform:uppercase; color:var(--muted); }
+.dose-numbers b { font-size:26px; }
+.dose-gauge { height:14px; background:#dfe0d7; margin-top:18px; overflow:hidden; }
+.dose-gauge-fill { height:100%; transition:width .3s ease; }
+.dose-gauge-fill.well-within { background:#668000; }
+.dose-gauge-fill.within { background:#d8a400; }
+.dose-gauge-fill.above { background:#b3541e; }
+.dose-message { line-height:1.65; margin-top:16px; }
+.dose-source { color:var(--muted); font-size:12px; line-height:1.6; margin-top:20px; }
+@media(max-width:750px){.dose-calculator{padding:24px 18px}.dose-numbers{grid-template-columns:1fr}}
