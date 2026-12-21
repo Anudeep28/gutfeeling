@@ -1,11 +1,13 @@
 export type EvidenceSource = {
   id: string;
-  provider: "PubChem" | "Europe PMC" | "EFSA Journal" | "EFSA OpenFoodTox" | "USDA" | "KEGG" | "Examine.com" | "Reactome" | "WHO/EU DRI" | "EPA CompTox";
+  provider: "PubChem" | "Europe PMC" | "EFSA Journal" | "EFSA OpenFoodTox" | "USDA" | "KEGG" | "Examine.com" | "Reactome" | "WHO/EU DRI" | "EPA CompTox" | "ClinicalTrials.gov" | "ChEMBL";
   title: string;
   url: string;
   excerpt: string;
   authors?: string;
   year?: string;
+  /** Heuristic study-type tag for literature sources (evidence mix). */
+  studyType?: import("./evidence-quality").StudyType;
 };
 
 export type UsdaNutrient = {
@@ -64,6 +66,10 @@ export type EvidenceBundle = {
   sourceStatuses?: SourceStatus[];
   /** EFSA OpenFoodTox guidance values for the dose calculator, when ingested and matched. */
   dose?: DoseAssessment;
+  /** Registered human trials naming the compound (ClinicalTrials.gov). */
+  trials?: import("./evidence-quality").TrialSummary;
+  /** Measured in-vitro bioactivity by target (ChEMBL). */
+  bioactivity?: import("./evidence-quality").BioactivitySummary;
   resolvedFromFood?: string;
 };
 
