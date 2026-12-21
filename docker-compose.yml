@@ -1,0 +1,62 @@
+# Molecular Table — self-hosting on your own server (e.g. Ubuntu + Docker).
+#
+#   cp .env.example .env   # then edit .env with real secrets
+#   docker compose up -d --build
+#   docker compose --profile tools run --rm ingest   # once, for the dose calculator
+#
+# The app is then at http://<server>:${APP_PORT:-3000}. Put a reverse proxy
+# (Caddy/Nginx) with HTTPS in front for public use — camera barcode scanning
+# only works on HTTPS or localhost.
+
+services:
+  app:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-molecular}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-molecular_table}
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-molecular}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-molecular_table}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-molecular} -d $${POSTGRES_DB:-molecular_table}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # No ports published: Postgres is reachable only inside the compose
+    # network. Uncomment to debug from the host:
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+
+  # One-off EFSA OpenFoodTox ingest (dose calculator data). Run once after
+  # first deploy, and again when a new OpenFoodTox release appears:
+  #   docker compose --profile tools run --rm ingest
+  ingest:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: tools
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-molecular}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-molecular_table}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

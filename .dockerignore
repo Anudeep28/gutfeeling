@@ -1,0 +1,10 @@
+.git
+.next
+node_modules
+.env
+.env.*
+!.env.example
+*.md
+!README.md
+coverage
+tsconfig.tsbuildinfo
