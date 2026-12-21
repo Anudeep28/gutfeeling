@@ -42,6 +42,22 @@ type PubChemProperty = {
   RotatableBondCount?: number;
 };
 
+/**
+ * Resolve a name/CAS/E-number to a PubChem CID with one cheap request, so
+ * synonyms can share a cached report. Returns null when PubChem has no match
+ * or is unreachable — callers fall back to the typed-query cache key.
+ */
+export async function resolveCid(chemical: string): Promise<number | null> {
+  try {
+    const payload = await fetchJson<{ IdentifierList?: { CID?: number[] } }>(
+      `${PUBCHEM}/compound/name/${encodeURIComponent(chemical)}/cids/JSON`,
+    );
+    return payload.IdentifierList?.CID?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function getPubChem(chemical: string) {
   const name = encodeURIComponent(chemical);
   const [properties, descriptions, synonyms] = await Promise.all([

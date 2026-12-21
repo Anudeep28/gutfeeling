@@ -596,7 +596,7 @@ function ReportView({ data }: { data: ReportResponse }) {
   return <section className="report">
     <div className="report-head">
       <div>
-        <p className="eyebrow">Research dossier{data.cached ? " · reopened from your history, free" : ""}</p>
+        <p className="eyebrow">Research dossier{data.cached ? " · reopened from your history, free" : ""}{data.stale ? " · cached copy, refresh due on your next new search" : ""}</p>
         <h2>{report.title}</h2>
         {resolvedFromFood && <p className="resolved-from">Resolved from {resolvedFromFood} to {identity.title}</p>}
         {report.marathiSummary && (
